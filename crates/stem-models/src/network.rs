@@ -37,12 +37,19 @@ pub(crate) trait Network: Send {
     fn run(&mut self, inputs: &[TensorIn<'_>]) -> Result<Vec<TensorOut>>;
     /// Where it runs.
     fn device(&self) -> Device;
+    /// Whether separators should overlap CPU pre/post-processing with inference
+    /// ([`run_pipelined`]'s `overlap`). Default: on any GPU.
+    fn pipelined(&self) -> bool {
+        self.device() != Device::Cpu
+    }
 }
 
 /// An ONNX Runtime session.
 pub(crate) struct OrtNetwork {
     pub session: ort::session::Session,
     pub device: Device,
+    /// [`crate::LoadOptions::pipelined`].
+    pub pipelined: Option<bool>,
 }
 
 fn ort_err(e: impl std::fmt::Display) -> ModelError {
@@ -112,6 +119,10 @@ impl Network for OrtNetwork {
 
     fn device(&self) -> Device {
         self.device
+    }
+
+    fn pipelined(&self) -> bool {
+        self.pipelined.unwrap_or(self.device != Device::Cpu)
     }
 }
 

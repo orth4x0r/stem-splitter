@@ -151,11 +151,13 @@ pub(crate) fn build_session(
     let env = environment()?;
     let resolved = devices::resolve(device);
     if let Device::DirectMl(id) = resolved {
-        match directml_session(&env, model_path, id, batch) {
+        let fusion = options.graph_fusion.unwrap_or(false);
+        match directml_session(&env, model_path, id, batch, fusion) {
             Ok(session) => {
                 return Ok(OrtNetwork {
                     session,
                     device: resolved,
+                    pipelined: options.pipelined,
                 });
             }
             Err(e) => tracing::warn!("DirectML adapter {id} unavailable ({e}); using the CPU"),
@@ -169,6 +171,7 @@ pub(crate) fn build_session(
     Ok(OrtNetwork {
         session,
         device: Device::Cpu,
+        pipelined: options.pipelined,
     })
 }
 
@@ -177,6 +180,7 @@ fn directml_session(
     model_path: &Path,
     id: u32,
     batch: usize,
+    graph_fusion: bool,
 ) -> Result<Session> {
     use ort::ep;
     // The DirectML EP does not support memory patterns or parallel execution.
@@ -189,8 +193,11 @@ fn directml_session(
         // DirectML's graph fusion miscompiles HTDemucs on RDNA2 (outputs ~1e5, clipped to full
         // scale), reproduced with onnxruntime-directml 1.24.4 in Python too. Without fusion the
         // output matches CPU to ~1e-3 and Demucs even runs faster (1.1 s vs 1.85 s per segment
-        // on a Radeon 680M). Applied to every model to be safe.
-        .with_config_entry("ep.dml.disable_graph_fusion", "1")
+        // on a Radeon 680M). Off for every model unless `LoadOptions::graph_fusion` asks.
+        .with_config_entry(
+            "ep.dml.disable_graph_fusion",
+            if graph_fusion { "0" } else { "1" },
+        )
         .map_err(rt_err)?;
     // DirectML plans much better with static shapes: pin the batch dimension. Unknown names
     // are ignored by onnxruntime.

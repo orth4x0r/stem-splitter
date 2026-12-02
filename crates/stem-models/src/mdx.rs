@@ -118,7 +118,7 @@ pub(crate) fn demix(
     let full_window = window(chunk, p.overlap);
     let batches: Vec<&[usize]> = starts.chunks(p.batch).collect();
     let in_len = p.batch * 4 * plane;
-    let overlap = net.device() != Device::Cpu;
+    let overlap = net.pipelined();
 
     let prepare = |bi: usize, inputs: &mut Vec<OwnedInput>| -> Result<()> {
         let batch = batches[bi];

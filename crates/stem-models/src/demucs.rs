@@ -186,7 +186,7 @@ pub(crate) fn demix(
     let batches: Vec<&[usize]> = offsets.chunks(p.batch).collect();
     // `center_trim` of the chunk at `off`: what `padded_chunk` centred it by.
     let trim = |off: usize| (seg - seg.min(n - off)) / 2;
-    let overlap = net.device() != Device::Cpu;
+    let overlap = net.pipelined();
 
     let prepare = |bi: usize, inputs: &mut Vec<OwnedInput>| -> Result<()> {
         let batch = batches[bi];

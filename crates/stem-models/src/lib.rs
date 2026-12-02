@@ -332,6 +332,12 @@ pub struct LoadOptions {
     pub batch_size: Option<usize>,
     /// ONNX Runtime intra-op threads for CPU runs (default: ORT's choice, all physical cores).
     pub cpu_threads: Option<usize>,
+    /// DirectML graph fusion. Default off: it miscompiles HTDemucs on RDNA2. Only for
+    /// benchmarking and for models verified to survive it.
+    pub graph_fusion: Option<bool>,
+    /// Prepare the next chunk and stitch the previous one while the GPU runs the current one.
+    /// Default: on for GPUs, off for the CPU.
+    pub pipelined: Option<bool>,
 }
 
 /// Build a separator for an already-downloaded model.

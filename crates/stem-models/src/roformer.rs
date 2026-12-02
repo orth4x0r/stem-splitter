@@ -547,7 +547,7 @@ impl SpecSeparator {
         let mut acc: Vec<[Vec<f32>; 2]> = Vec::new();
         let mut wsum = vec![0.0f32; plan.len];
         let mut seg = [vec![0.0f32; seg_len], vec![0.0f32; seg_len]];
-        let overlap = self.net.device() != Device::Cpu;
+        let overlap = self.net.pipelined();
         let io = SegmentIo {
             info: &self.info,
             params: &self.params,
