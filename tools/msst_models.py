@@ -1,12 +1,12 @@
 """Shared helpers for the MSST-based ONNX export scripts (export_mdx23c_onnx.py,
-export_mel_roformer_onnx.py).
+export_mel_roformer_onnx.py, export_scnet_onnx.py).
 
 The model classes come from ZFTurbo's Music-Source-Separation-Training (MSST, MIT licence,
 Copyright (c) 2024 Roman Solovyev). Nothing of MSST is copied into this repository: either
 pass `--msst DIR` (a clone of github.com/ZFTurbo/Music-Source-Separation-Training) or let
-`model_classes()` fetch the three model files it needs from raw.githubusercontent.com into
-`tools/.msst-cache/` (checked against the sha256 below; a changed upstream file is reported
-and used only with `--allow-unpinned`). MSST's `utils/model_utils.py` pulls in its training
+`model_classes()` / `scnet_class()` fetch the model files they need from
+raw.githubusercontent.com into `tools/.msst-cache/` (checked against the sha256 below; a
+changed upstream file is reported and used only with `--allow-unpinned`). MSST's `utils/model_utils.py` pulls in its training
 stack, so the cache gets a stand-in with the one function the model files import.
 
 Also here: checkpoint download with sha256 checks, a tiny attribute-dict config, and a NumPy
@@ -31,6 +31,12 @@ MSST_FILES = {
     "models/mdx23c_tfc_tdf_v3.py": "5b29c37cbba4b06e49dcd6bef668d372501df2517392b71b93804355cb7d535e",
     "models/bs_roformer/attend.py": "c7abbc40a3fd20ff7f6001fa9f8ee9ad5df6452272712a5e719b8f8468bf2223",
     "models/bs_roformer/mel_band_roformer.py": "a28fce62020faad6461176660e012cf5799ae8a26c76fe4b2bc636f5b44b9fc5",
+}
+
+# SCNet (fetched 2026-12-02, MSST main a939b38).
+SCNET_FILES = {
+    "models/scnet/scnet.py": "a024c6a6b3e5eda6da29f052076772c277183dc273f144b4feca1c565030e1ed",
+    "models/scnet/separation.py": "4fdda9982003b795c3b5d964f998ca0bc416d7c232b813706a6088b16a1a1639",
 }
 
 # Stand-in for MSST's utils/model_utils.py (only what the model files import).
@@ -93,31 +99,39 @@ def fetch(urls, dest, want_sha=None):
     sys.exit("could not download " + dest.name + ":\n  " + "\n  ".join(errors))
 
 
-def model_classes(msst_dir=None, allow_unpinned=False):
-    """Import MSST's model modules. Returns (mdx23c_module, mel_band_roformer_module)."""
+def _msst_root(files, msst_dir, allow_unpinned):
+    """A directory MSST's `models` package can be imported from: the clone `msst_dir`, or
+    `tools/.msst-cache/` filled with `files` (sha256-checked)."""
     if msst_dir:
         root = Path(msst_dir).resolve()
-        if not (root / "models" / "mdx23c_tfc_tdf_v3.py").is_file():
-            sys.exit(f"{root} is not a Music-Source-Separation-Training clone")
-    else:
-        root = Path(__file__).resolve().parent / ".msst-cache"
-        for rel, want in MSST_FILES.items():
-            dest = root / rel
-            if not dest.is_file():
-                fetch([MSST_RAW + rel], dest)
-            got = sha256(dest)
-            if got != want:
-                msg = (
-                    f"{rel} changed upstream (sha256 {got}, tested {want}); check the diff, "
-                    "then rerun with --allow-unpinned, or pass --msst with a clone"
-                )
-                if not allow_unpinned:
-                    sys.exit(msg)
-                print("warning: " + msg)
-        for pkg in ["models", "models/bs_roformer", "utils"]:
-            (root / pkg).mkdir(parents=True, exist_ok=True)
-            (root / pkg / "__init__.py").touch()
-        (root / "utils" / "model_utils.py").write_text(MODEL_UTILS_SHIM)
+        missing = [rel for rel in files if not (root / rel).is_file()]
+        if missing:
+            sys.exit(f"{root} is not a Music-Source-Separation-Training clone (no {missing[0]})")
+        return root
+    root = Path(__file__).resolve().parent / ".msst-cache"
+    for rel, want in files.items():
+        dest = root / rel
+        if not dest.is_file():
+            fetch([MSST_RAW + rel], dest)
+        got = sha256(dest)
+        if got != want:
+            msg = (
+                f"{rel} changed upstream (sha256 {got}, tested {want}); check the diff, "
+                "then rerun with --allow-unpinned, or pass --msst with a clone"
+            )
+            if not allow_unpinned:
+                sys.exit(msg)
+            print("warning: " + msg)
+    for pkg in {str(Path(rel).parent) for rel in files} | {"models", "utils"}:
+        (root / pkg).mkdir(parents=True, exist_ok=True)
+        (root / pkg / "__init__.py").touch()
+    (root / "utils" / "model_utils.py").write_text(MODEL_UTILS_SHIM)
+    return root
+
+
+def model_classes(msst_dir=None, allow_unpinned=False):
+    """Import MSST's model modules. Returns (mdx23c_module, mel_band_roformer_module)."""
+    root = _msst_root(MSST_FILES, msst_dir, allow_unpinned)
     sys.path.insert(0, str(root))
     mdx23c = importlib.import_module("models.mdx23c_tfc_tdf_v3")
     try:
@@ -126,6 +140,14 @@ def model_classes(msst_dir=None, allow_unpinned=False):
         print(f"note: Mel-RoFormer unavailable ({e}); pip install einops rotary-embedding-torch beartype librosa")
         mel = None
     return mdx23c, mel
+
+
+def scnet_class(msst_dir=None, allow_unpinned=False):
+    """Import MSST's `models/scnet/scnet.py` (starrytong's SCNet). Returns the module."""
+    root = _msst_root(SCNET_FILES, msst_dir, allow_unpinned)
+    sys.path.insert(0, str(root))
+    # The cache's models/scnet/__init__.py is empty; a clone's imports SCNet, which is fine.
+    return importlib.import_module("models.scnet.scnet")
 
 
 def load_state_dict(model, ckpt_path):
